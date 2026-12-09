@@ -67,10 +67,18 @@
   // السيرفر مش موجود / مش شغال (GitHub Pages بيرجّع 404 أو 405 على POST)
   const noBackend = (e) => !e || !e.status || e.status === 404 || e.status === 405 || e.status >= 500;
 
+  // مفتاح Web3Forms (خدمة نماذج تبعث على الإيميل من غير سيرفر)
+  const WEB3FORMS_KEY = '732bd052-feaa-4f64-8e24-f7e9356cb83d';
+
   async function sendEmail(subject, fields) {
-    const body = { _subject: subject, _template: 'table', _captcha: 'false' };
+    const body = { access_key: WEB3FORMS_KEY, subject: subject, from_name: 'مطعم النجوم — رسالة من الموقع', botcheck: false };
     Object.entries(fields).forEach(([k, v]) => { if (v !== undefined && v !== null && String(v) !== '') body[k] = String(v); });
-    const r = await fetch('https://formsubmit.co/ajax/' + NOTIFY_EMAIL, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    let r;
+    try {
+      r = await fetch('https://api.web3forms.com/submit', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
+    } finally { clearTimeout(timer); }
     let d = {};
     try { d = await r.json(); } catch (_) {}
     if (!r.ok || d.success === false || d.success === 'false') throw new Error(d.message || 'تعذّر إرسال الإيميل');
