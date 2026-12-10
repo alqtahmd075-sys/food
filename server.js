@@ -12,6 +12,7 @@ const jwt = require('jsonwebtoken');
 require('dotenv').config();
 
 const { db, initDB, PERSISTENT, MODE, DB_LABEL } = require('./server/config/database');
+const http = require('./server/http');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -22,6 +23,16 @@ app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+// كل طلب بياخد id وبيسجل سطر JSON واحد مع التوقيت لما يخلص
+app.use(http.requestId);
+app.use(http.accessLog);
+
+// حدود لكل IP: التسجيل ضيّق، والكتابة العادية أوسع
+const authLimit = http.rateLimit({ name: 'auth', max: 10, windowMs: 15 * 60 * 1000 });
+const writeLimit = http.rateLimit({ name: 'write', max: 30, windowMs: 10 * 60 * 1000 });
+// الطلبات اللي بتنشئ حاجة (أوردر/حجز/رسالة) بتقبل Idempotency-Key عشان إعادة المحاولة ما تعملش نسخة تانية
+const idempotent = http.idempotency();
 
 // static frontend — بنقدّم الصفحات والـ assets بس (مش كل الفولدر: عشان قاعدة البيانات والكود ما يتحمّلوش)
 const PAGES = ['index','menu','trays','offers','gallery','reservations','order','faq','contact','admin'];
@@ -93,7 +104,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   res.json({ success: true, token: sign(user), user: pubUser(user) });
 });
 
-app.post('/api/register', async (req, res) => {
+app.post('/api/register', authLimit, async (req, res) => {
   const { name, email, password } = req.body || {};
   if (!name || !email || !password) return res.status(400).json({ success: false, message: 'أدخل جميع البيانات' });
   try {
@@ -127,7 +138,7 @@ app.get('/api/trays', async (_req, res) => {
 // ---------------- ORDERS ----------------
 const PAY_METHODS = { CASH: 'الدفع عند الاستلام', VODAFONE_CASH: 'فودافون كاش 01202022003 / 01021946722', VISA: 'فيزا / ماستركارد عند الاستلام (ماكينة POS)' };
 
-app.post('/api/orders', async (req, res) => {
+app.post('/api/orders', writeLimit, idempotent, async (req, res) => {
   const { customer = {}, items = [], paymentMethod = 'CASH', notes } = req.body || {};
   if (!customer.name || !customer.phone) return res.status(400).json({ success: false, message: 'الاسم ورقم الهاتف مطلوبان' });
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ success: false, message: 'السلة فاضية — اختر أطباقك أولاً' });
@@ -161,7 +172,7 @@ app.get('/api/orders/track/:num', async (req, res) => {
 });
 
 // ---------------- CONTACT ----------------
-app.post('/api/contact', async (req, res) => {
+app.post('/api/contact', writeLimit, idempotent, async (req, res) => {
   const { name, email, phone, subject, message } = req.body || {};
   if (!name || !message || message.length < 5) return res.status(400).json({ success: false, message: 'أدخل الاسم ورسالة لا تقل عن 5 أحرف' });
   await db.prepare('INSERT INTO messages (name, email, phone, subject, message) VALUES (?,?,?,?,?)').run(name, email || '', phone || '', subject || '', message);
@@ -174,7 +185,7 @@ app.get('/api/offers', async (_req, res) => {
 });
 
 // ---------------- RESERVATIONS ----------------
-app.post('/api/reservations', async (req, res) => {
+app.post('/api/reservations', writeLimit, idempotent, async (req, res) => {
   const { name, phone, guests, date, time, notes } = req.body || {};
   if (!name || !phone || !date || !time) return res.status(400).json({ success: false, message: 'الاسم والهاتف والتاريخ والوقت مطلوبة' });
   await db.prepare('INSERT INTO reservations (name, phone, guests, date, time, notes) VALUES (?,?,?,?,?,?)')
@@ -188,13 +199,13 @@ app.get('/api/reviews', async (_req, res) => {
 });
 
 // ---------------- HEALTH ----------------
-app.get('/api/health', async (_req, res) => {
+app.get('/api/health', async (req, res) => {
   let dbOk = true, dishes = 0, orders = 0;
   try {
     dishes = (await db.prepare('SELECT COUNT(*) c FROM menu_items').get()).c;
     orders = (await db.prepare('SELECT COUNT(*) c FROM orders').get()).c;
   } catch (_) { dbOk = false; }
-  res.json({ ok: true, db: dbOk, engine: MODE, persistent: PERSISTENT, dishes, orders, uptime: Math.round(process.uptime()) + 's', time: new Date().toISOString() });
+  res.json({ ok: true, db: dbOk, engine: MODE, persistent: PERSISTENT, dishes, orders, uptime: Math.round(process.uptime()) + 's', time: new Date().toISOString(), request_id: req.id });
 });
 
 // ---------------- ADMIN ----------------
@@ -276,8 +287,14 @@ app.put('/api/admin/messages/:id', adminRequired, async (req, res) => {
 app.get(/^\/(?!api).*/, async (_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 
 // أي خطأ غير متوقع → رد JSON بدل ما السيرفر يقع
-app.use((err, _req, res, _next) => {
-  console.error('❌', err);
+app.use((err, req, res, _next) => {
+  http.log('error', 'unhandled_error', {
+    id: req.id,
+    method: req.method,
+    path: req.path,
+    err: String(err && err.message),
+    stack: String(err && err.stack).split('\n').slice(0, 4).join(' | '),
+  });
   if (res.headersSent) return;
   res.status(500).json({ success: false, message: 'حصل خطأ في السيرفر — حاول مرة تانية' });
 });

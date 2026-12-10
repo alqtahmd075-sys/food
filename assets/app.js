@@ -2,9 +2,6 @@
    STARS RESTAURANT — Shared app logic (API + cart + navbar)
    ============================================================ */
 (function () {
-  const API = (location.protocol.startsWith('http') && !location.protocol.includes('localhost') && location.hostname !== '127.0.0.1'
-    ? '' : (location.origin.includes('localhost') || location.hostname === '127.0.0.1' ? '' : '')) + '/api';
-
   // لو الواجهة على GitHub Pages والسيرفر على Render: حط رابط السيرفر في assets/config.js (SF_API_BASE)
   const API_BASE = ((window.SF_API_BASE || '').replace(/\/+$/, '')) ? (window.SF_API_BASE.replace(/\/+$/, '') + '/') : '';
   const token = () => localStorage.getItem('sf_token');
