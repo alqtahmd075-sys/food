@@ -152,9 +152,11 @@ async function initDB() {
 async function seedAdmin() {
   // الباسورد مخزّن كـ hash فقط (مش نص صريح). ممكن تغيّره من متغيرات البيئة ADMIN_EMAIL / ADMIN_PASSWORD
   const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@stars.com';
-  const ADMIN_HASH = process.env.ADMIN_PASSWORD
-    ? bcrypt.hashSync(process.env.ADMIN_PASSWORD, 10)
-    : '$2a$10$931PAoUkgMpdvEwXEDwFUu2kAhrQXHsTboeqVGK/2hF.2iPUXYTSK';
+  if (!process.env.ADMIN_PASSWORD) {
+    console.warn('⚠️ ADMIN_PASSWORD غير مضبوط — تم تخطي إنشاء حساب الأدمن (مفيش كلمة سر افتراضية)');
+    return;
+  }
+  const ADMIN_HASH = bcrypt.hashSync(process.env.ADMIN_PASSWORD, 10);
   const row = await db.prepare('SELECT id FROM users WHERE email = ?').get(ADMIN_EMAIL);
   if (!row) {
     await db.prepare(`INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, 'ADMIN')`)
