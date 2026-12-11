@@ -19,7 +19,21 @@ app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3003;
 const JWT_SECRET = process.env.JWT_SECRET || require('crypto').randomBytes(32).toString('hex');
 
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      "default-src": ["'self'"],
+      "img-src": ["'self'", 'data:'],
+      "style-src": ["'self'", "'unsafe-inline'"],
+      "script-src": ["'self'", "'unsafe-inline'"],
+      "connect-src": ["'self'", 'https://api.web3forms.com'],
+      "form-action": ["'self'"],
+      "object-src": ["'none'"],
+      "frame-ancestors": ["'self'"],
+    },
+  },
+}));
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -82,7 +96,7 @@ async function adminRequired(req, res, next) {
   if (!row || row.role !== 'ADMIN') return res.status(403).json({ success: false, message: 'صلاحيات أدمن مطلوبة' });
   next();
 }
-const orderNumber = () => 'ST-' + Math.random().toString(36).slice(2, 6).toUpperCase() + Date.now().toString().slice(-4);
+const orderNumber = () => 'ST-' + require('crypto').randomBytes(5).toString('hex').toUpperCase() + Date.now().toString().slice(-4);
 
 // ---------------- AUTH ----------------
 // حد محاولات تسجيل الدخول: 8 محاولات كل 15 دقيقة لكل IP
