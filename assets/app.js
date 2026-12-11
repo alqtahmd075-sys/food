@@ -427,7 +427,7 @@
     if (!order) {
       // مفيش سيرفر: بنعمل رقم طلب ونبعته على الإيميل، ونحفظ نسخة على الجهاز عشان التتبع
       order = {
-        order_number: 'ST-' + Math.random().toString(36).slice(2, 6).toUpperCase() + Date.now().toString().slice(-4),
+        order_number: 'ST-' + Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase() + Date.now().toString().slice(-4),
         total: cart.total(), order_status: 'PENDING', payment_status: 'PENDING', payment_method: selectedPay,
         items: cartItems.map((i) => ({ name: i.name, price: i.price, qty: i.qty })), created_at: new Date().toISOString(),
       };
